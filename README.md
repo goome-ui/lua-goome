@@ -127,11 +127,11 @@ It isnt on the luarocks.org server, so <a href="https://luarocks.org/">LuaRocks<
 </p>
 
 ```sh
-luarocks install https://github.com/goome-ui/lua-goome/releases/download/v0.5.6/goome-0.5.6-1.src.rock
+luarocks install https://github.com/goome-ui/lua-goome/releases/download/v0.5.8/goome-0.5.8-1.src.rock
 ```
 
 <p align="center">
-It builds the module with your C compiler, that takes a few seconds and only happens once. Add <code>--lua-version 5.1</code> for a LuaJIT tree. From a clone its <code>luarocks make goome-0.5.6-1.rockspec</code>.
+It builds the module with your C compiler, that takes a few seconds and only happens once. Add <code>--lua-version 5.1</code> for a LuaJIT tree. From a clone its <code>luarocks make goome-0.5.8-1.rockspec</code>.
 </p>
 
 <p align="center">
@@ -310,7 +310,7 @@ app:run()
 <p align="center">
 <code>app:event(fn)</code> gets every event before the ui does (return true to eat it), <code>app:on_start(fn)</code> runs once the window is up, <code>app:redraw()</code> asks for a frame. <code>app:start()</code> / <code>app:step()</code> / <code>app:stop()</code> let you run the loop yourself.<br>
 Without the helper, <code>goome.open_app("title", 960, 640)</code> gives you a normal goome object, the window is monitor 0. <code>goome.open{mode = "window", width =, height =, min_width =, min_height =, window_flags =}</code> does the same with every option.<br>
-<code>g:window_title(t)</code>, <code>g:window_size(w, h)</code>, <code>g:window_pos([x, y])</code>, <code>g:window_state([state])</code>, <code>g:window_drag(edges)</code>, <code>g:window_show(on)</code>, <code>g:cursor([shape])</code> and <code>g:clipboard([text])</code> are the window calls. <code>CLOSE</code>, <code>FOCUS</code> and <code>DROP</code> events come in like the rest, a drop has the full path on <code>ev.path</code>.
+<code>g:window_title(t)</code>, <code>g:window_icon([bitmap])</code>, <code>g:window_size(w, h)</code>, <code>g:window_pos([x, y])</code>, <code>g:window_state([state])</code>, <code>g:window_drag(edges)</code>, <code>g:window_show(on)</code>, <code>g:cursor([shape])</code> and <code>g:clipboard([text])</code> are the window calls. <code>CLOSE</code>, <code>FOCUS</code> and <code>DROP</code> events come in like the rest, a drop has the full path on <code>ev.path</code>.
 </p>
 </details>
 

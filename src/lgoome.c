@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stddef.h>
+#include <limits.h>
 
 #include "goome.h"
 #include "lua.h"
@@ -278,6 +279,9 @@ static void lg_track(lua_State *L, int live, int i)
     lua_pop(L, 1);
 }
 
+static void lg_bmp_free(lua_State *L, lg_bmp *b);
+static void lg_font_free(lg_font *f);
+
 static void lg_drop_live(lua_State *L, int live)
 {
     lg_getref(L, live);
@@ -286,6 +290,10 @@ static void lg_drop_live(lua_State *L, int live)
         lua_rawgeti(L, -1, k);
         lg_canvas *c = (lg_canvas *)lg_test(L, -1, MT_CANVAS);
         if (c) c->c = NULL;
+        lg_bmp *b = c ? NULL : (lg_bmp *)lg_test(L, -1, MT_BMP);
+        lg_font *f = c || b ? NULL : (lg_font *)lg_test(L, -1, MT_FONT);
+        if (b && --b->users == 0 && b->closed) lg_bmp_free(L, b);
+        if (f && --f->users == 0 && f->closed) lg_font_free(f);
         lua_pop(L, 1);
         lua_pushnil(L);
         lua_rawseti(L, -2, k);
@@ -955,6 +963,7 @@ static int g_push_click(lua_State *L)
 static int g_resize(lua_State *L)
 {
     lg_g *g = lg_gopen(L, 1);
+    g->begin_gen++;
     return lg_res(L, g->g, goome_resize(g->g, (int)luaL_checknumber(L, 2), (int)luaL_checknumber(L, 3), luaL_optnumber(L, 4, 0)));
 }
 
@@ -1037,6 +1046,11 @@ static int lg_px_of(lua_State *L, int i, lg_px *p)
     }
     if ((b = (lg_bmp *)lg_test(L, i, MT_BMP))) {
         if (b->closed) luaL_error(L, "this bitmap is closed");
+        if (b->keep != LUA_NOREF) {
+            lg_getref(L, b->keep);
+            lg_px_of(L, lua_gettop(L), p);
+            lua_pop(L, 1);
+        }
         p->px = b->b.px, p->w = b->b.w, p->h = b->b.h, p->stride = b->b.stride, p->writable = 1;
         return 1;
     }
@@ -1206,8 +1220,8 @@ static int l_canvas_new(lua_State *L)
     lg_canvas *c = (lg_canvas *)lua_newuserdata(L, sizeof(lg_canvas));
     memset(c, 0, sizeof(*c));
     lg_newmt(L, MT_CANVAS);
-    size_t n = (size_t)(h * stride > 0 ? h * stride : 1);
-    c->buf = (uint32_t *)calloc(n, 4);
+    size_t n = (size_t)h * (size_t)stride;
+    c->buf = (uint32_t *)calloc(n ? n : 1, 4);
     if (!c->buf) return luaL_error(L, "out of memory");
     c->own.px = c->buf, c->own.w = w, c->own.h = h, c->own.stride = stride;
     c->own.scale = scale, c->own.ox = ox, c->own.oy = oy;
@@ -1268,12 +1282,15 @@ static int cv_triangle(lua_State *L)
     return 0;
 }
 
-static uint32_t *lg_argb_arg(lua_State *L, int i, int n, int *tmp, int *stride)
+static uint32_t *lg_argb_arg(lua_State *L, int i, int w, int h, int *tmp, int *stride)
 {
     *tmp = 0;
     if (stride) *stride = 0;
+    if (w > 0 && h > INT_MAX / 4 / w) luaL_error(L, "%dx%d pixels is too many", w, h);
+    int n = w > 0 && h > 0 ? w * h : 0;
     lg_px p;
     if (lg_px_of(L, i, &p)) {
+        if (n && (w > p.stride || h > p.h)) luaL_error(L, "wanted %dx%d pixels, got %dx%d", w, h, p.stride, p.h);
         if (stride) *stride = p.stride;
         return p.px;
     }
@@ -1310,7 +1327,7 @@ static int cv_image(lua_State *L)
 {
     lg_canvas *c = lg_cv(L, 1);
     int iw = (int)N(7), ih = (int)N(8), tmp, stride;
-    uint32_t *px = lg_argb_arg(L, 6, iw * ih, &tmp, &stride);
+    uint32_t *px = lg_argb_arg(L, 6, iw, ih, &tmp, &stride);
     if (!tmp && stride != iw) return luaL_error(L, "image() wants pixels with stride == width");
     goome_draw_image(c->c, N(2), N(3), N(4), N(5), px, iw, ih);
     if (tmp) free(px);
@@ -1465,13 +1482,21 @@ static int cv_poly(lua_State *L)
 static lg_bmp *lg_bm(lua_State *L, int i)
 {
     lg_bmp *b = (lg_bmp *)lg_check(L, i, MT_BMP);
-    if (b->closed) luaL_error(L, "this bitmap is closed");
+    lg_px p;
+    lg_px_of(L, i, &p);
     return b;
 }
 
 static lg_bmp *lg_optbm(lua_State *L, int i)
 {
     return lua_isnoneornil(L, i) ? NULL : lg_bm(L, i);
+}
+
+static int g_window_icon(lua_State *L)
+{
+    lg_g *g = lg_gopen(L, 1);
+    lg_bmp *b = lg_optbm(L, 2);
+    return lg_res(L, g->g, goome_window_icon(g->g, b ? &b->b : NULL));
 }
 
 static int cv_bitmap(lua_State *L)
@@ -1722,7 +1747,7 @@ static int l_bitmap_from_argb(lua_State *L)
 {
     int w = (int)N(2), h = (int)N(3), tmp, stride;
     if (w <= 0 || h <= 0) return luaL_error(L, "bad bitmap size %dx%d", w, h);
-    uint32_t *px = lg_argb_arg(L, 1, w * h, &tmp, &stride);
+    uint32_t *px = lg_argb_arg(L, 1, w, h, &tmp, &stride);
     goome_bitmap b;
     int rc;
     if (!tmp && stride != w) {
@@ -1743,7 +1768,7 @@ static int l_bitmap_wrap(lua_State *L)
     lg_px p;
     lg_px_check(L, 1, &p);
     int w = (int)luaL_optnumber(L, 2, p.w), h = (int)luaL_optnumber(L, 3, p.h), stride = (int)luaL_optnumber(L, 4, p.stride);
-    if (w > stride || (size_t)h * stride > (size_t)p.h * p.stride) return luaL_error(L, "%dx%d stride %d doesnt fit in those pixels", w, h, stride);
+    if (w < 0 || h < 0 || w > stride || (size_t)h * stride > (size_t)p.h * p.stride) return luaL_error(L, "%dx%d stride %d doesnt fit in those pixels", w, h, stride);
     goome_bitmap b;
     memset(&b, 0, sizeof(b));
     b.px = p.px, b.w = w, b.h = h, b.stride = stride;
@@ -1988,6 +2013,10 @@ static void lg_release_all(lua_State *L, int refs)
 static int lg_frame_keep(lua_State *L, lg_ui *u, int i)
 {
     if (i < 0) i = lua_gettop(L) + i + 1;
+    lg_bmp *b = (lg_bmp *)lg_test(L, i, MT_BMP);
+    lg_font *f = b ? NULL : (lg_font *)lg_test(L, i, MT_FONT);
+    if (b) b->users++;
+    if (f) f->users++;
     lg_getref(L, u->live);
     lua_pushvalue(L, i);
     lua_rawseti(L, -2, LG_LEN(L, -2) + 1);
@@ -2330,11 +2359,30 @@ static int ui_radio(lua_State *L)
     return 2;
 }
 
+static const char *lg_numfmt(lua_State *L, int i)
+{
+    const char *f = luaL_optstring(L, i, NULL);
+    int convs = 0;
+    for (const char *p = f; p && *p; p++) {
+        if (*p != '%') continue;
+        p++;
+        if (*p == '%') continue;
+        while (*p && strchr("-+ #0", *p)) p++;
+        while (*p >= '0' && *p <= '9') p++;
+        if (*p == '.') {
+            p++;
+            while (*p >= '0' && *p <= '9') p++;
+        }
+        if (!*p || !strchr("fFeEgG", *p) || ++convs > 1) return NULL;
+    }
+    return f;
+}
+
 static int ui_slider(lua_State *L)
 {
     lg_ui *u = lg_uiopen(L, 1);
     double v = luaL_optnumber(L, 3, 0);
-    int r = goome_ui_slider(u->u, luaL_checkstring(L, 2), &v, luaL_optnumber(L, 4, 0), luaL_optnumber(L, 5, 1), luaL_optstring(L, 6, NULL));
+    int r = goome_ui_slider(u->u, luaL_checkstring(L, 2), &v, luaL_optnumber(L, 4, 0), luaL_optnumber(L, 5, 1), lg_numfmt(L, 6));
     lua_pushnumber(L, v);
     lua_pushboolean(L, r);
     return 2;
@@ -2403,12 +2451,12 @@ static const char **lg_strs(lua_State *L, int i, int *n)
 {
     luaL_checktype(L, i, LUA_TTABLE);
     *n = LG_LEN(L, i);
+    luaL_checkstack(L, *n + 8, "too many items");
     const char **a = (const char **)malloc(sizeof(char *) * (*n > 0 ? *n : 1));
     if (!a) luaL_error(L, "out of memory");
     for (int k = 0; k < *n; k++) {
         lua_rawgeti(L, i, k + 1);
         a[k] = lua_tostring(L, -1);
-        lua_pop(L, 1);
         if (!a[k]) a[k] = "";
     }
     return a;
@@ -2417,9 +2465,10 @@ static const char **lg_strs(lua_State *L, int i, int *n)
 static int ui_combo(lua_State *L)
 {
     lg_ui *u = lg_uiopen(L, 1);
+    const char *label = luaL_checkstring(L, 2);
     int n, sel = (int)luaL_optnumber(L, 3, 1) - 1;
     const char **items = lg_strs(L, 4, &n);
-    int r = goome_ui_combo(u->u, luaL_checkstring(L, 2), &sel, items, n);
+    int r = goome_ui_combo(u->u, label, &sel, items, n);
     free((void *)items);
     lua_pushinteger(L, sel + 1);
     lua_pushboolean(L, r);
@@ -2429,9 +2478,10 @@ static int ui_combo(lua_State *L)
 static int ui_tabs(lua_State *L)
 {
     lg_ui *u = lg_uiopen(L, 1);
+    const char *id = luaL_checkstring(L, 2);
     int n, sel = (int)luaL_optnumber(L, 4, 1) - 1;
     const char **names = lg_strs(L, 3, &n);
-    int r = goome_ui_tabs(u->u, luaL_checkstring(L, 2), names, n, &sel);
+    int r = goome_ui_tabs(u->u, id, names, n, &sel);
     free((void *)names);
     lua_pushinteger(L, sel + 1);
     lua_pushboolean(L, r);
@@ -2555,7 +2605,7 @@ static int ui_drag_float(lua_State *L)
 {
     lg_ui *u = lg_uiopen(L, 1);
     double v = luaL_optnumber(L, 3, 0);
-    int r = goome_ui_drag_float(u->u, luaL_checkstring(L, 2), &v, luaL_optnumber(L, 4, 1), luaL_optnumber(L, 5, 0), luaL_optnumber(L, 6, 0), luaL_optstring(L, 7, NULL));
+    int r = goome_ui_drag_float(u->u, luaL_checkstring(L, 2), &v, luaL_optnumber(L, 4, 1), luaL_optnumber(L, 5, 0), luaL_optnumber(L, 6, 0), lg_numfmt(L, 7));
     lua_pushnumber(L, v);
     lua_pushboolean(L, r);
     return 2;
@@ -2575,7 +2625,7 @@ static int ui_number(lua_State *L)
 {
     lg_ui *u = lg_uiopen(L, 1);
     double v = luaL_optnumber(L, 3, 0);
-    int r = goome_ui_number(u->u, luaL_checkstring(L, 2), &v, luaL_optnumber(L, 4, 1), luaL_optstring(L, 5, NULL));
+    int r = goome_ui_number(u->u, luaL_checkstring(L, 2), &v, luaL_optnumber(L, 4, 1), lg_numfmt(L, 5));
     lua_pushnumber(L, v);
     lua_pushboolean(L, r);
     return 2;
@@ -3115,7 +3165,7 @@ static int th_make(lua_State *L)
     return 0;
 }
 
-static const char *const lg_presets[] = {"dark", "light", "midnight", "paper", "mint", "high_contrast", "rose", NULL};
+static const char *const lg_presets[] = {"dark", "light", "midnight", "paper", "mint", "high_contrast", "rose", "sky", NULL};
 
 static int th_preset(lua_State *L)
 {
@@ -3485,7 +3535,7 @@ static const luaL_Reg g_methods[] = {
     {"monitors", g_monitors}, {"capture", g_capture}, {"capture_wait", g_capture_wait}, {"alpha_at", g_alpha_at},
     {"begin", g_begin}, {"finish", g_end}, {"poll", g_poll}, {"events", g_events}, {"pointer", g_pointer},
     {"keyboard", g_keyboard}, {"grab", g_grab}, {"grabbed", g_grabbed}, {"hotkey", g_hotkey}, {"control_path", g_control_path},
-    {"mode", g_mode}, {"window_title", g_window_title}, {"window_size", g_window_size}, {"window_pos", g_window_pos},
+    {"mode", g_mode}, {"window_title", g_window_title}, {"window_icon", g_window_icon}, {"window_size", g_window_size}, {"window_pos", g_window_pos},
     {"window_state", g_window_state}, {"window_drag", g_window_drag}, {"window_show", g_window_show}, {"cursor", g_cursor},
     {"clipboard", g_clipboard}, {"drop_path", g_drop_path}, {"event_text", g_event_text},
     {"preedit_cursor", g_preedit_cursor}, {"text_input", g_text_input}, {"push_ime", g_push_ime}, {"push_preedit", g_push_preedit}, {"push", g_push}, {"push_text", g_push_text}, {"push_click", g_push_click},
