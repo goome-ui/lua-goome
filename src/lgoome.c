@@ -1492,6 +1492,13 @@ static lg_bmp *lg_optbm(lua_State *L, int i)
     return lua_isnoneornil(L, i) ? NULL : lg_bm(L, i);
 }
 
+static int g_window_icon(lua_State *L)
+{
+    lg_g *g = lg_gopen(L, 1);
+    lg_bmp *b = lg_optbm(L, 2);
+    return lg_res(L, g->g, goome_window_icon(g->g, b ? &b->b : NULL));
+}
+
 static int cv_bitmap(lua_State *L)
 {
     lg_canvas *c = lg_cv(L, 1);
@@ -3158,7 +3165,7 @@ static int th_make(lua_State *L)
     return 0;
 }
 
-static const char *const lg_presets[] = {"dark", "light", "midnight", "paper", "mint", "high_contrast", "rose", NULL};
+static const char *const lg_presets[] = {"dark", "light", "midnight", "paper", "mint", "high_contrast", "rose", "sky", NULL};
 
 static int th_preset(lua_State *L)
 {
@@ -3528,7 +3535,7 @@ static const luaL_Reg g_methods[] = {
     {"monitors", g_monitors}, {"capture", g_capture}, {"capture_wait", g_capture_wait}, {"alpha_at", g_alpha_at},
     {"begin", g_begin}, {"finish", g_end}, {"poll", g_poll}, {"events", g_events}, {"pointer", g_pointer},
     {"keyboard", g_keyboard}, {"grab", g_grab}, {"grabbed", g_grabbed}, {"hotkey", g_hotkey}, {"control_path", g_control_path},
-    {"mode", g_mode}, {"window_title", g_window_title}, {"window_size", g_window_size}, {"window_pos", g_window_pos},
+    {"mode", g_mode}, {"window_title", g_window_title}, {"window_icon", g_window_icon}, {"window_size", g_window_size}, {"window_pos", g_window_pos},
     {"window_state", g_window_state}, {"window_drag", g_window_drag}, {"window_show", g_window_show}, {"cursor", g_cursor},
     {"clipboard", g_clipboard}, {"drop_path", g_drop_path}, {"event_text", g_event_text},
     {"preedit_cursor", g_preedit_cursor}, {"text_input", g_text_input}, {"push_ime", g_push_ime}, {"push_preedit", g_push_preedit}, {"push", g_push}, {"push_text", g_push_text}, {"push_click", g_push_click},

@@ -7,7 +7,7 @@
 ---@alias goome.Backend "auto"|"wayland"|"gnome"|"portal"|"x11"|"win32"|"macos"|"test"|"offscreen"|integer
 ---@alias goome.Mode "overlay"|"window"|"offscreen"|integer
 ---@alias goome.Dir "auto"|"ltr"|"rtl"
----@alias goome.Preset "dark"|"light"|"midnight"|"paper"|"mint"|"high_contrast"|"rose"|integer
+---@alias goome.Preset "dark"|"light"|"midnight"|"paper"|"mint"|"high_contrast"|"rose"|"sky"|integer
 ---@alias goome.StyleName "bg"|"panel"|"border"|"text"|"text_dim"|"accent"|"accent_text"|"hover"|"active"|"input_bg"|"shadow"|"radius"|"pad"|"gap"|"border_width"|"font_size"|"shadow_blur"|"anim_ms"|"focus"|"select"|"caret"|"link"|"badge"|"toast"|"tooltip"|"danger"|"knob"|"dim"|"check_size"|"check_radius"|"toggle_w"|"toggle_h"|"slider_h"|"slider_track"|"knob_size"|"scroll_w"|"scroll_min"|"item_h"|"menu_item_h"|"tab_h"|"win_title_h"|"app_title_h"|"menubar_h"|"statusbar_h"|"focus_w"|"focus_gap"|"sep_w"|"grip"|"indent"|"plot_w"|"spinner"|"caret_w"|"win_min_w"|"win_min_h"|"pop_gap"|"menu_gap"|"tip_pad_x"|"tip_pad_y"|"tip_x"|"tip_y"|"tip_radius"|"shadow_x"|"shadow_y"|"align"|"heading_size"|"small_size"|"ease"|"hover_ms"|"press_ms"|"popup_ms"|"collapse_ms"|"toast_fade_ms"|integer
 ---@alias goome.SkinName "button"|"panel"|"input"|"checkbox"|"radio"|"toggle"|"slider_track"|"slider_fill"|"scrollbar"|"tab"|"titlebar"|"tooltip"|"menu"|"popup"|integer
 ---@alias goome.HasPixels goome.Canvas|goome.Image|goome.Bitmap|goome.Pixels
@@ -234,6 +234,13 @@ function Goome:mode() end
 ---@return string? err
 ---@return integer? code
 function Goome:window_title(title) end
+
+---Copies the bitmap as the window icon, nil goes back to the default. Fails with ENOTSUP on overlays and offscreen.
+---@param icon goome.Bitmap?
+---@return true|nil
+---@return string? err
+---@return integer? code
+function Goome:window_icon(icon) end
 
 ---@param w integer Logical client size.
 ---@param h integer
@@ -1606,7 +1613,7 @@ local goome = {}
 
 ---Version of goome this was built with.
 ---@type string
-goome.VERSION = "0.5.5"
+goome.VERSION = "0.5.8"
 
 ---Opens a goome. With a string it's the title. goome.AUTO picks the backend.
 ---@param opts string|goome.Opts?
@@ -2825,9 +2832,13 @@ goome.PRESET_HIGH_CONTRAST = 5
 ---@type integer
 goome.PRESET_ROSE = 6
 
+---A preset for goome.Theme:preset.
+---@type integer
+goome.PRESET_SKY = 7
+
 ---How many presets there are.
 ---@type integer
-goome.PRESET_COUNT = 7
+goome.PRESET_COUNT = 8
 
 ---Text action for ui:bind and config:keys.
 ---@type integer
